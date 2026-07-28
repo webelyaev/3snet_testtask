@@ -27,36 +27,46 @@ final class DeletionOrchestrator
 
     public function execute(object $root, bool $dryRun = false): void
     {
-        $relations = $this->plan($root);
-        $plan = $this->buildOrderedPlan($root, $relations);
+        $this->notify($root, 'beforeOperation', $root, $dryRun);
 
-        $this->em->wrapInTransaction(function () use ($plan, $root, $dryRun): void {
-            // 1) Detach
-            foreach ($plan->detach as $rel) {
-                $this->notify('beforeDetachRelations', $root::class, $rel['childClass'], $rel['childIds'], $rel, $root);
-                if (!$dryRun) {
-                    $this->detachJoinRow($rel['joinTable'], $rel['joinColumn'], $rel['inverseJoinColumn'], $rel['parentId'], $rel['childIds']);
+        try {
+            $relations = $this->plan($root);
+            $plan = $this->buildOrderedPlan($root, $relations);
+
+            $this->em->wrapInTransaction(function () use ($plan, $root, $dryRun): void {
+                // 1) Detach
+                foreach ($plan->detach as $rel) {
+                    $this->notify($root, 'beforeDetachRelations', $root::class, $rel['childClass'], $rel['childIds'], $rel, $root);
+                    if (!$dryRun) {
+                        $this->detachJoinRow($rel['joinTable'], $rel['joinColumn'], $rel['inverseJoinColumn'], $rel['parentId'], $rel['childIds']);
+                    }
+                    $this->notify($root, 'afterDetachRelations', $root::class, $rel['childClass'], $rel['childIds'], $rel, $root);
                 }
-                $this->notify('afterDetachRelations', $root::class, $rel['childClass'], $rel['childIds'], $rel, $root);
-            }
 
-            // 2) Delete children
-            foreach ($plan->delete as $del) {
-                $this->notify('beforeDeleteChildren', $del['class'], $del['ids'], $root);
-                if (!$dryRun) {
-                    $this->deleteByIds($del['class'], $del['ids'], $del['field']);
+                // 2) Delete children
+                foreach ($plan->delete as $del) {
+                    $this->notify($root, 'beforeDeleteChildren', $del['class'], $del['ids'], $root);
+                    if (!$dryRun) {
+                        $this->deleteByIds($del['class'], $del['ids'], $del['field']);
+                    }
+                    $this->notify($root, 'afterDeleteChildren', $del['class'], $del['ids'], $root);
                 }
-                $this->notify('afterDeleteChildren', $del['class'], $del['ids'], $root);
-            }
 
-            // 3) Delete root
-            $this->notify('beforeDeleteRoot', $root);
-            if (!$dryRun) {
-                $this->em->remove($root);
-                $this->em->flush();
-            }
-            $this->notify('afterDeleteRoot', $root);
-        });
+                // 3) Delete root
+                $this->notify($root, 'beforeDeleteRoot', $root);
+                if (!$dryRun) {
+                    $this->em->remove($root);
+                    $this->em->flush();
+                }
+                $this->notify($root, 'afterDeleteRoot', $root);
+            });
+
+            $this->notify($root, 'afterOperation', $root, $dryRun);
+        } catch (Throwable $exception) {
+            $this->notify($root, 'onOperationFailure', $root, $dryRun, $exception);
+
+            throw $exception;
+        }
     }
 
     public function plan(object $root): RelationsDto
@@ -147,17 +157,23 @@ final class DeletionOrchestrator
     private function findGroup(array $groups, string $childClass): ?DependentGroupDto
     {
         foreach ($groups as $g) {
-            if ($g->childClass === $childClass) return $g;
+            if ($g->childClass === $childClass) {
+                return $g;
+            }
         }
 
         return null;
     }
 
-    private function notify(string $method, mixed ...$args): void
+    private function notify(object $root, string $method, mixed ...$args): void
     {
         foreach ($this->middlewares as $mw) {
             if (method_exists($mw, $method)) {
                 try {
+                    if (!$mw->supports($root::class)) {
+                        continue;
+                    }
+
                     $mw->{$method}(...$args);
                 } catch (Throwable) {
                 }

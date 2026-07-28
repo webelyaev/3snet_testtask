@@ -42,7 +42,7 @@ final class DeletionService
         $parents = $this->findParentsByAttributes($object);
         [$childrenDelete, $childrenDetach] = $this->findChildrenByAttributes($object);
 
-        // Блокируем если есть ЖЁСТКИЕ зависимости от родителей
+        // Блокируем если есть ЖЕСТКИЕ зависимости от родителей
         $hasHardParent = false;
         foreach ($parents as $group) {
             if ($group->hard && $group->count > 0) {
@@ -51,7 +51,7 @@ final class DeletionService
             }
         }
 
-        // Блокируем если есть ЖЁСТКИЕ дочерние зависимости (BLOCKING children)
+        // Блокируем если есть ЖЕСТКИЕ дочерние зависимости (BLOCKING children)
         // Только для DELETE_CHILD, потому что DETACH_RELATIONS не должен блокировать родителя
         $hasHardChildren = false;
         foreach ($childrenDelete as $group) {
@@ -286,7 +286,7 @@ final class DeletionService
                 } elseif ($isDetach) {
                     $childrenDetach[] = new DependentGroupDto($childClass, $hard, count($ids), $ids, $field);
                 } elseif ($hard) {
-                    // Для BLOCKING связей с cascade=NONE всё равно добавляем в childrenDelete,
+                    // Для BLOCKING связей с cascade=NONE все равно добавляем в childrenDelete,
                     // чтобы они учитывались при проверке возможности удаления
                     $childrenDelete[] = new DependentGroupDto($childClass, $hard, count($ids), $ids, $field);
                 }
